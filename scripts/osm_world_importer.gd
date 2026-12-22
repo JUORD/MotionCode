@@ -4,8 +4,8 @@ extends Node3D
 
 @export_file("*.json") var osm_file := "res://data/albayda_wardama.osm.json"
 @export var sector_size := 160.0
-@export var origin_lat := 32.780
-@export var origin_lon := 21.770
+@export var origin_lat := 32.76272
+@export var origin_lon := 21.75506
 @export var default_building_height := 7.0
 @export var road_width := 5.0
 @export_range(1, 5, 1) var load_radius := 2
@@ -170,24 +170,28 @@ func _build_sector(id: Vector2i) -> void:
 	road_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var features: Array = _features_by_sector[id]
+	var has_buildings := false
+	var has_roads := false
 	for feature in features:
 		if feature["kind"] == "building":
-			_add_building(building_tool, feature["points"], feature["tags"], id)
+			has_buildings = _add_building(building_tool, feature["points"], feature["tags"], id) or has_buildings
 		else:
-			_add_road(road_tool, feature["points"], str(feature["road_type"]), id)
+			has_roads = _add_road(road_tool, feature["points"], str(feature["road_type"]), id)
 
 	var sector := Node3D.new()
 	sector.name = "OSM_Sector_%d_%d" % [id.x, id.y]
 	sector.position = Vector3(id.x * sector_size, 0.0, id.y * sector_size)
 	add_child(sector)
-	_add_mesh_instance(sector, building_tool, _building_material, "Buildings")
-	_add_mesh_instance(sector, road_tool, _road_material, "Roads")
+	if has_buildings:
+		_add_mesh_instance(sector, building_tool, _building_material, "Buildings")
+	if has_roads:
+		_add_mesh_instance(sector, road_tool, _road_material, "Roads")
 	_loaded_sectors[id] = sector
 
 func _sector_local(point: Vector3, id: Vector2i) -> Vector3:
 	return Vector3(point.x - id.x * sector_size, point.y, point.z - id.y * sector_size)
 
-func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: Dictionary, id: Vector2i) -> void:
+func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: Dictionary, id: Vector2i) -> bool:
 	var points := source_points
 	if points.size() > 3 and points[0].distance_squared_to(points[points.size() - 1]) < 0.01:
 		points.remove_at(points.size() - 1)
@@ -205,7 +209,7 @@ func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: D
 		polygon.append(Vector2(point.x, point.z))
 	var triangles := Geometry2D.triangulate_polygon(polygon)
 	if triangles.size() < 3:
-		return
+		return false
 
 	for i in range(0, triangles.size(), 3):
 		var a: Vector3 = points[triangles[i]]
@@ -225,10 +229,11 @@ func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: D
 		var b1 := b0 + Vector3.UP * height
 		_add_triangle(tool, a0, b0, b1)
 		_add_triangle(tool, a0, b1, a1)
+	return true
 
-func _add_road(tool: SurfaceTool, points: PackedVector3Array, kind: String, id: Vector2i) -> void:
+func _add_road(tool: SurfaceTool, points: PackedVector3Array, kind: String, id: Vector2i) -> bool:
 	if points.size() < 2:
-		return
+		return false
 	var width := road_width
 	if kind in ["motorway", "trunk", "primary"]:
 		width = 8.0
@@ -241,14 +246,16 @@ func _add_road(tool: SurfaceTool, points: PackedVector3Array, kind: String, id: 
 	var b: Vector3 = points[1]
 	var direction := Vector2(b.x - a.x, b.z - a.z)
 	if direction.length_squared() < 0.01:
-		return
+		return false
 	var side := Vector3(-direction.normalized().y, 0.025, direction.normalized().x) * width * 0.5
 	var al := _sector_local(a - side, id)
 	var ar := _sector_local(a + side, id)
 	var bl := _sector_local(b - side, id)
 	var br := _sector_local(b + side, id)
-	_add_triangle(tool, al, bl, br)
-	_add_triangle(tool, al, br, ar)
+	# Winding is reversed so road faces point upward (+Y).
+	_add_triangle(tool, al, br, bl)
+	_add_triangle(tool, al, ar, br)
+	return true
 
 func _add_triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	tool.add_vertex(a)
