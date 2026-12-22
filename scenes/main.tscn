@@ -1,6 +1,7 @@
 [gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/osm_world_importer.gd" id="3_osm"]
 [ext_resource type="Script" path="res://scripts/world_root.gd" id="3_world"]
 [ext_resource type="Script" path="res://scripts/osm_world_importer.gd" id="4_osm"]
 
@@ -30,6 +31,9 @@ script = ExtResource("3_world")
 
 [node name="OSMWorld" type="Node3D" parent="."]
 script = ExtResource("4_osm")
+
+[node name="OSMWorldImporter" type="Node3D" parent="."]
+script = ExtResource("3_osm")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")
