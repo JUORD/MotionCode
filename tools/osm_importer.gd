@@ -93,23 +93,36 @@ func _process_way(way: Dictionary) -> void:
 		points.append(point)
 		sum += point
 	var center := sum / float(points.size())
-	var sector_id := Vector2i(floori(center.x / SECTOR_SIZE), floori(center.z / SECTOR_SIZE))
-	var sector := _get_sector(sector_id)
-	var local_points: Array[Vector3] = []
-	var sector_origin := Vector3(sector_id.x * SECTOR_SIZE, 0.0, sector_id.y * SECTOR_SIZE)
-	for point in points:
-		local_points.append(point - sector_origin)
-
-	var is_building := tags.has("building")
+	var is_building := tags.has("building") and str(tags.get("building")) != "no"
 	var is_road := tags.has("highway")
+
 	if is_building:
+		var sector_id := Vector2i(floori(center.x / SECTOR_SIZE), floori(center.z / SECTOR_SIZE))
+		var sector := _get_sector(sector_id)
+		var sector_origin := Vector3(sector_id.x * SECTOR_SIZE, 0.0, sector_id.y * SECTOR_SIZE)
+		var local_points: Array[Vector3] = []
+		for point in points:
+			local_points.append(point - sector_origin)
 		_add_building(sector["surface"], local_points, tags)
 	elif is_road:
-		_add_road(sector["surface"], local_points, str(tags.get("highway", "road")))
+		var road_type := str(tags.get("highway", "road"))
+		for i in range(points.size() - 1):
+			var a: Vector3 = points[i]
+			var b: Vector3 = points[i + 1]
+			if a.distance_squared_to(b) < 0.25:
+				continue
+			var midpoint := (a + b) * 0.5
+			var sector_id := Vector2i(floori(midpoint.x / SECTOR_SIZE), floori(midpoint.z / SECTOR_SIZE))
+			var sector := _get_sector(sector_id)
+			var sector_origin := Vector3(sector_id.x * SECTOR_SIZE, 0.0, sector_id.y * SECTOR_SIZE)
+			var segment: Array[Vector3] = [a - sector_origin, b - sector_origin]
+			_add_road(sector["surface"], segment, road_type)
 
 	if is_building or is_road or tags.has("amenity") or tags.has("shop") or tags.has("tourism"):
 		var name := str(tags.get("name:ar", tags.get("name", "")))
 		if name != "" or tags.has("amenity") or tags.has("shop") or tags.has("tourism"):
+			var center_sector := Vector2i(floori(center.x / SECTOR_SIZE), floori(center.z / SECTOR_SIZE))
+			var sector := _get_sector(center_sector)
 			var place_record := {
 				"osm_id": int(way.get("id", 0)),
 				"name": name,
@@ -191,6 +204,14 @@ func _write_sectors() -> void:
 		instance.mesh = mesh
 		root.add_child(instance)
 		instance.owner = root
+		var static_body := StaticBody3D.new()
+		static_body.name = "MergedSectorCollision"
+		var collision := CollisionShape3D.new()
+		collision.shape = mesh.create_trimesh_shape()
+		static_body.add_child(collision)
+		root.add_child(static_body)
+		static_body.owner = root
+		collision.owner = root
 		var packed := PackedScene.new()
 		var pack_result := packed.pack(root)
 		root.free()
