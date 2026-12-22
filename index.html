@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MotionCode Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141d2d;--line:#29364c;--muted:#9aa9bf;--blue:#5796f7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef3fb;font:14px system-ui,sans-serif}
+header{height:56px;padding:0 15px;display:flex;align-items:center;justify-content:space-between;background:#101827;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.logo{font-size:18px;font-weight:800}.logo span{color:#72aaff}.status{font-size:11px;color:#65d6a5}
+main{max-width:1100px;margin:auto;padding:12px;display:grid;gap:12px}
+.toolbar,.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select,input{font:inherit;color:#eef3fb;background:#202c40;border:1px solid #35445d;border-radius:10px;padding:9px 12px}
+button{font-weight:650;cursor:pointer}button.primary{background:#2869c7;border-color:#4388ed}button:disabled{opacity:.5}
+.workspace{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel,.timeline{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;min-width:0}
+.panelhead{padding:10px 12px;border-bottom:1px solid var(--line);font-weight:700;display:flex;justify-content:space-between}
+#code{width:100%;height:350px;resize:vertical;border:0;outline:0;background:#080d16;color:#dce8fa;padding:13px;direction:ltr;text-align:left;font:13px/1.65 ui-monospace,monospace;tab-size:2}
+#preview{display:block;width:100%;height:350px;border:0;background:white}
+.timeline{padding:12px}.topline{display:flex;justify-content:space-between;margin-bottom:10px}.track{height:8px;background:#29364c;border-radius:20px;overflow:hidden}.progress{height:100%;width:0;background:var(--blue)}
+.settings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.field{display:grid;gap:5px;color:var(--muted);font-size:11px}.field input,.field select{width:100%;font-size:13px}
+#message{min-height:22px;color:#bac8dc;font-size:12px;margin-top:9px;line-height:1.6}.hint{color:var(--muted);font-size:11px;line-height:1.6}
+@media(max-width:650px){main{padding:9px}.workspace{grid-template-columns:1fr}#code,#preview{height:260px}.settings{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header><div class="logo">Motion<span>Code</span> Studio</div><div class="status">● إصدار تجريبي</div></header>
+<main>
+<div class="toolbar">
+<select id="language"><option value="html">HTML / CSS / JavaScript / SVG</option><option value="python">Python (مرحلة تجريبية)</option></select>
+<button id="intro">مقدمة يوتيوبر</button><button id="sample">مثال حركة</button><button class="primary" id="run">▶ تشغيل المعاينة</button>
+</div>
+<section class="workspace">
+<div class="panel"><div class="panelhead"><span>محرر الكود</span><span id="langLabel">HTML</span></div><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+<div class="panel"><div class="panelhead"><span>المعاينة</span><button id="restart">↻ إعادة</button></div><iframe id="preview" title="معاينة الكود" sandbox="allow-scripts"></iframe></div>
+</section>
+<section class="timeline">
+<div class="topline"><strong>مدة المشهد</strong><span id="durationLabel">5 ثوانٍ</span></div>
+<div class="track"><div class="progress" id="progress"></div></div>
+<div class="settings">
+<label class="field">الدقة<select id="resolution"><option value="1280x720">720p</option><option value="1920x1080">1080p</option><option value="854x480">480p</option></select></label>
+<label class="field">معدل الإطارات<select id="fps"><option>30</option><option>24</option><option>60</option></select></label>
+<label class="field">مدة الكود<input id="duration" value="5 ثوانٍ" readonly></label>
+</div>
+<div class="actions" style="margin-top:12px"><button id="play">▶ تشغيل</button><button id="pause">Ⅱ إيقاف</button><button id="export" class="primary">تصدير الفيديو</button></div>
+<div id="message">اكتب كود HTML أو CSS أو JavaScript أو SVG. حدد المدة داخل JavaScript: window.MOTION_DURATION = 8;</div>
+<p class="hint">تنبيه: تشغيل الكود داخل المعاينة معزول داخل iframe. لا تضع أسراراً أو بيانات خاصة في الكود. تصدير MP4 قيد التطوير؛ قد تختلف صيغ التسجيل المدعومة حسب المتصفح.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const movement=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;height:100vh;background:#101827;overflow:hidden;display:grid;place-items:center}
+.scene{width:100%;height:100%;position:relative}.ball{position:absolute;left:7%;top:43%;width:54px;height:54px;border-radius:50%;background:#58a6ff;box-shadow:0 0 30px #58a6ff88;animation:travel 3s ease-in-out infinite alternate}
+@keyframes travel{to{left:83%;transform:scale(1.3);background:#a58bff}}
+.caption{position:absolute;bottom:12%;width:100%;text-align:center;color:white;font:18px system-ui}
+</style></head><body><div class="scene"><div class="ball"></div><div class="caption">الحركة من A إلى B</div></div><script>window.MOTION_DURATION=6;<\/script></body></html>`;
+const intro=`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;place-items:center;overflow:hidden;text-align:center;color:white;font-family:system-ui;background:radial-gradient(circle,#304a76,#101827 70%)}
+main{padding:20px}small{color:#b7d3ff;animation:up .7s both}h1{font-size:clamp(34px,8vw,65px);margin:20px 0;animation:up .8s .7s both}h2{font-size:clamp(20px,5vw,34px);color:#ffd66b;animation:up .8s 1.8s both}p{color:#dce6f5;animation:up .8s 3s both}@keyframes up{from{opacity:0;transform:translateY(35px)}to{opacity:1;transform:none}}
+</style><main><small>بسم الله الرحمن الرحيم</small><h1>السلام عليكم</h1><h2>أهلاً سيداتي وسادتي</h2><p>مرحباً بكم في فيديو جديد، أتمنى أن تستمتعوا معنا!</p></main><script>window.MOTION_DURATION=8;<\/script></html>`;
+let pyodide=null,raf=0,playing=false,elapsed=0,started=0,duration=5;
+function msg(t){$('message').textContent=t}
+function setDuration(v){duration=Math.max(1,Math.min(600,Number(v)||5));$('duration').value=duration+' ثوانٍ';$('durationLabel').textContent=duration+' ثوانٍ'}
+function run(){
+ const lang=$('language').value;$('langLabel').textContent=lang.toUpperCase();
+ if(lang==='python'){msg('دعم Python سيتم إضافته في مرحلة لاحقة. النسخة الحالية تشغّل HTML/CSS/JavaScript/SVG.');return}
+ const frame=$('preview');frame.onload=()=>{try{let d=Number(frame.contentWindow.MOTION_DURATION);if(Number.isFinite(d)&&d>0){setDuration(d);msg('تم تشغيل المعاينة. المدة مأخوذة من الكود: '+d+' ثانية.')}else msg('تم تشغيل المعاينة. لم يتم العثور على window.MOTION_DURATION؛ المدة الافتراضية 5 ثوانٍ.')}catch(e){setDuration(5);msg('تم تشغيل المعاينة؛ تعذر قراءة مدة الكود، استُخدمت 5 ثوانٍ.')}};
+ frame.srcdoc=$('code').value;
+}
+$('run').onclick=run;$('restart').onclick=run;$('intro').onclick=()=>{$('language').value='html';$('code').value=intro;run()};$('sample').onclick=()=>{$('language').value='html';$('code').value=movement;run()};
+$('language').onchange=()=>{$('langLabel').textContent=$('language').value.toUpperCase()};
+function tick(now){if(!playing)return;elapsed=(now-started)/1000;if(elapsed>=duration){playing=false;elapsed=duration} $('progress').style.width=(elapsed/duration*100)+'%';if(playing)raf=requestAnimationFrame(tick)}
+$('play').onclick=()=>{playing=true;started=performance.now()-elapsed*1000;cancelAnimationFrame(raf);raf=requestAnimationFrame(tick)};
+$('pause').onclick=()=>{playing=false;cancelAnimationFrame(raf)};
+$('export').onclick=()=>msg('تصدير الفيديو الفعلي لم يُفعّل في هذا الإصدار بعد. نعمل على إضافة تسجيل إطارات موثوق ثم MP4.');
+$('code').value=movement;run();
+</script>
+</body></html>
