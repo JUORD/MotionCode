@@ -97,6 +97,11 @@ func _add_building(ids: Array, tags: Dictionary) -> void:
         points.append(_nodes[int(node_id)])
     if points.size() < 4:
         return
+    # Remove OSM's duplicated closing vertex before polygon triangulation.
+    if points.front().distance_squared_to(points.back()) < 0.001:
+        points.pop_back()
+    if points.size() < 3:
+        return
 
     var center := Vector3.ZERO
     for p in points:
@@ -124,7 +129,7 @@ func _add_building(ids: Array, tags: Dictionary) -> void:
         var a: Vector2 = local_points[top_indices[i]]
         var b: Vector2 = local_points[top_indices[i + 1]]
         var c: Vector2 = local_points[top_indices[i + 2]]
-        _add_triangle(tool, Vector3(a.x, height, a.y), Vector3(b.x, height, b.y), Vector3(c.x, height, c.y))
+        _add_triangle(tool, Vector3(a.x, height, a.y), Vector3(c.x, height, c.y), Vector3(b.x, height, b.y))
 
     for i in range(base_points.size() - 1):
         var a3: Vector3 = base_points[i]
@@ -189,6 +194,7 @@ func _save_all_sectors() -> void:
         sector_root.name = "Sector_" + key
 
         if data["has_buildings"]:
+            data["buildings"].generate_normals()
             var building_mesh: ArrayMesh = data["buildings"].commit()
             if building_mesh != null and building_mesh.get_surface_count() > 0:
                 var building_instance := MeshInstance3D.new()
@@ -199,6 +205,7 @@ func _save_all_sectors() -> void:
                 building_instance.owner = sector_root
 
         if data["has_roads"]:
+            data["roads"].generate_normals()
             var road_mesh: ArrayMesh = data["roads"].commit()
             if road_mesh != null and road_mesh.get_surface_count() > 0:
                 var road_instance := MeshInstance3D.new()
