@@ -43,10 +43,14 @@ func _import_city() -> void:
 
 	var elements: Array = parsed["elements"]
 	# First pass: coordinate index. Keep only compact Vector3 values.
+	var processed := 0
 	for element in elements:
 		if element.get("type", "") == "node":
 			var p := _geo_to_local(float(element.get("lat", origin_lat)), float(element.get("lon", origin_lon)))
 			_node_positions[int(element.get("id", 0))] = p
+		processed += 1
+		if processed % 5000 == 0:
+			await get_tree().process_frame
 
 	# Second pass: construct merged building and road surfaces.
 	var building_count := 0
@@ -66,6 +70,9 @@ func _import_city() -> void:
 			if points.size() >= 2:
 				_add_road(points, str(tags.get("highway", "residential")))
 				road_count += 1
+		processed += 1
+		if processed % 1500 == 0:
+			await get_tree().process_frame
 
 	_finalize_sectors()
 	print("OSM import complete. Buildings: ", building_count, " Roads: ", road_count, " Sectors: ", _sector_builders.size())
