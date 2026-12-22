@@ -1,4 +1,4 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/world_root.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
@@ -15,6 +15,14 @@ size = Vector2(80, 80)
 
 [sub_resource type="BoxShape3D" id="GroundShape"]
 size = Vector3(80, 0.3, 80)
+
+[sub_resource type="CapsuleMesh" id="PlayerMesh"]
+radius = 0.35
+height = 1.7
+
+[sub_resource type="CapsuleShape3D" id="PlayerShape"]
+radius = 0.35
+height = 1.7
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_world")
@@ -42,10 +50,11 @@ script = ExtResource("2_player")
 
 [node name="BodyVisual" type="MeshInstance3D" parent="Player"]
 position = Vector3(0, 0.85, 0)
+mesh = SubResource("PlayerMesh")
 
-[sub_resource type="CapsuleMesh" id="PlayerMesh"]
-radius = 0.35
-height = 1.7
+[node name="PlayerCollision" type="CollisionShape3D" parent="Player"]
+position = Vector3(0, 0.85, 0)
+shape = SubResource("PlayerShape")
 
 [node name="CameraPivot" type="Node3D" parent="Player"]
 position = Vector3(0, 1.45, 0)
