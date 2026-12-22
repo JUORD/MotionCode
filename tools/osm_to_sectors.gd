@@ -17,6 +17,7 @@ var _nodes: Dictionary = {}
 var _sectors: Dictionary = {}
 var _building_material: StandardMaterial3D
 var _road_material: StandardMaterial3D
+var _ground_material: StandardMaterial3D
 var _processed_buildings := 0
 var _processed_roads := 0
 
@@ -39,6 +40,9 @@ func _run() -> void:
     _road_material = StandardMaterial3D.new()
     _road_material.albedo_color = Color(0.19, 0.21, 0.23)
     _road_material.roughness = 1.0
+    _ground_material = StandardMaterial3D.new()
+    _ground_material.albedo_color = Color(0.34, 0.39, 0.31)
+    _ground_material.roughness = 1.0
 
     var elements: Array = parsed["elements"]
     for element in elements:
@@ -192,6 +196,27 @@ func _save_all_sectors() -> void:
         var data: Dictionary = _sectors[key]
         var sector_root := Node3D.new()
         sector_root.name = "Sector_" + key
+
+        # Temporary walkable floor until real elevation data is integrated.
+        var ground_body := StaticBody3D.new()
+        ground_body.name = "SectorGround"
+        ground_body.position = Vector3(SECTOR_SIZE * 0.5, -0.2, SECTOR_SIZE * 0.5)
+        sector_root.add_child(ground_body)
+        ground_body.owner = sector_root
+        var ground_mesh := PlaneMesh.new()
+        ground_mesh.size = Vector2(SECTOR_SIZE, SECTOR_SIZE)
+        var ground_instance := MeshInstance3D.new()
+        ground_instance.name = "GroundVisual"
+        ground_instance.mesh = ground_mesh
+        ground_instance.material_override = _ground_material
+        ground_body.add_child(ground_instance)
+        ground_instance.owner = sector_root
+        var ground_shape := CollisionShape3D.new()
+        var ground_box := BoxShape3D.new()
+        ground_box.size = Vector3(SECTOR_SIZE, 0.4, SECTOR_SIZE)
+        ground_shape.shape = ground_box
+        ground_body.add_child(ground_shape)
+        ground_shape.owner = sector_root
 
         if data["has_buildings"]:
             data["buildings"].generate_normals()
