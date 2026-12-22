@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Al Bayda 3D - OSM Downloader</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151d;color:#edf2f7}
+body{max-width:720px;margin:auto;padding:20px}
+h1{font-size:23px}p{line-height:1.7;color:#b8c3d1}
+.card{background:#1b2430;border:1px solid #344254;border-radius:15px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:13px;color:#b8c3d1}
+input{box-sizing:border-box;width:100%;padding:12px;margin-top:6px;border-radius:9px;border:1px solid #48576b;background:#101720;color:white;font-size:16px}
+button{width:100%;padding:14px;border:0;border-radius:10px;background:#65a8ff;color:#07111e;font-weight:700;font-size:16px}
+button:disabled{opacity:.5}
+#status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+small{color:#9eacbd}
+</style>
+</head>
+<body>
+<h1>تنزيل بيانات البيضاء ووردامة</h1>
+<p>هذه الأداة تسحب الطرق والمباني وبعض الأماكن من OpenStreetMap وتحفظها كملف OSM JSON لاستخدامه في مشروع Godot. تعمل من المتصفح، ولا تحتاج تثبيت تطبيق إضافي.</p>
+<div class="card">
+<strong>نطاق التغطية الأولي</strong>
+<p>المربع الافتراضي يغطي مركز البيضاء ويمتد باتجاه وردامة. هو نطاق عمل أولي مستطيل، وليس حدوداً إدارية رسمية للمدينة.</p>
+<div class="grid">
+<label>الحد الجنوبي<input id="south" type="number" step="0.001" value="32.720"></label>
+<label>الحد الشمالي<input id="north" type="number" step="0.001" value="32.840"></label>
+<label>الغرب<input id="west" type="number" step="0.001" value="21.680"></label>
+<label>الشرق<input id="east" type="number" step="0.001" value="21.860"></label>
+</div>
+</div>
+<div class="card">
+<strong>محتوى التنزيل</strong>
+<p>المباني، شبكة الطرق، المحلات، المساجد، المدارس، والخدمات التي تتوفر لها بيانات في OpenStreetMap.</p>
+<button id="download">تنزيل بيانات المدينة</button>
+<p id="status">جاهز. اضغط زر التنزيل مرة واحدة وانتظر حتى يكتمل الطلب.</p>
+</div>
+<div class="card">
+<strong>بعد التنزيل</strong>
+<p>انقل الملف <b>albayda_wardama.osm.json</b> إلى مجلد <code>data</code> داخل مشروع MotionCode. لا تعِد تسمية الملف.</p>
+<small>OpenStreetMap بيانات مجتمعية وقد تكون بعض المباني أو الشوارع أو الأسماء ناقصة. يجب مراجعة التغطية قبل اعتبار الخريطة مكتملة.</small>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+$("download").addEventListener("click",async()=>{
+ const b=["south","west","north","east"].map(id=>Number($(id).value));
+ const [s,w,n,e]=b;
+ if(!b.every(Number.isFinite)||s>=n||w>=e){$("status").textContent="تحقق من الإحداثيات: يجب أن يكون الجنوب أقل من الشمال والغرب أقل من الشرق.";return;}
+ const query='[out:json][timeout:180];(way["building"]('+s+','+w+','+n+','+e+');way["highway"]('+s+','+w+','+n+','+e+');node["amenity"]('+s+','+w+','+n+','+e+');way["amenity"]('+s+','+w+','+n+','+e+');node["shop"]('+s+','+w+','+n+','+e+');way["shop"]('+s+','+w+','+n+','+e+');node["tourism"]('+s+','+w+','+n+','+e+');way["tourism"]('+s+','+w+','+n+','+e+'););out body;>;out skel qt;';
+ const endpoints=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"];
+ $("download").disabled=true;$("status").textContent="جارٍ الاتصال بخادم OpenStreetMap... قد يستغرق التنزيل بعض الوقت.";
+ try{
+  let response=null,lastError=null;
+  for(const endpoint of endpoints){try{response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(query)});if(response.ok)break;lastError=new Error("HTTP "+response.status);}catch(err){lastError=err;}}
+  if(!response||!response.ok)throw lastError||new Error("تعذر الوصول إلى الخادم");
+  $("status").textContent="وصلت الاستجابة، جارٍ تجهيز الملف...";
+  const data=await response.json();
+  if(!data.elements||!data.elements.length)throw new Error("لم يرجع الخادم أي عناصر لهذا النطاق.");
+  const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="albayda_wardama.osm.json";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  const counts=data.elements.reduce((o,x)=>(o[x.type]=(o[x.type]||0)+1,o),{});
+  $("status").textContent="اكتمل التنزيل. عدد العناصر: "+data.elements.length+"\n"+JSON.stringify(counts)+"\nانقل الملف إلى مجلد data في مشروع Godot.";
+ }catch(err){$("status").textContent="فشل التنزيل: "+(err&&err.message?err.message:String(err))+"\nجرّب مرة أخرى بعد قليل؛ خوادم Overpass قد تضع حدوداً للطلبات الكبيرة.";}
+ finally{$("download").disabled=false;}
+});
+</script>
+</body>
+</html>
