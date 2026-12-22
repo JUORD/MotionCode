@@ -38,6 +38,7 @@ func _build_materials() -> void:
 	_building_material = StandardMaterial3D.new()
 	_building_material.albedo_color = Color(0.72, 0.69, 0.62)
 	_building_material.roughness = 1.0
+	_building_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_road_material = StandardMaterial3D.new()
 	_road_material.albedo_color = Color(0.16, 0.17, 0.18)
 	_road_material.roughness = 1.0
@@ -73,9 +74,11 @@ func _import_city() -> void:
 
 	var building_count := 0
 	var road_segment_count := 0
+	var processed_ways := 0
 	for element in elements:
 		if element.get("type", "") != "way":
 			continue
+		processed_ways += 1
 		var tags: Dictionary = element.get("tags", {})
 		var refs: Array = element.get("nodes", [])
 		if tags.has("building"):
@@ -101,7 +104,7 @@ func _import_city() -> void:
 					"road_type": str(tags.get("highway", "residential"))
 				})
 				road_segment_count += 1
-		if (building_count + road_segment_count) % 5000 == 0:
+		if processed_ways % 1500 == 0:
 			await get_tree().process_frame
 
 	_node_positions.clear()
