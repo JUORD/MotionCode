@@ -1,7 +1,6 @@
 extends Node3D
-## Builds a first-pass city mesh from an Overpass/OSM JSON export.
-## Geometry is batched by 160 m sector; individual buildings are not Nodes.
-## This importer is intentionally a prototype: collision, terrain and true sector streaming follow later.
+## Loads OSM once, indexes compact features by sector, and builds only nearby sectors.
+## Buildings are merged per sector; roads are split into short segments per sector.
 
 @export_file("*.json") var osm_file := "res://data/albayda_wardama.osm.json"
 @export var sector_size := 160.0
@@ -9,15 +8,31 @@ extends Node3D
 @export var origin_lon := 21.770
 @export var default_building_height := 7.0
 @export var road_width := 5.0
+@export_range(1, 5, 1) var load_radius := 2
+@export_range(1, 5, 1) var unload_margin := 1
 
+var _player: Node3D
 var _node_positions: Dictionary = {}
-var _sector_builders: Dictionary = {}
+var _features_by_sector: Dictionary = {}
+var _loaded_sectors: Dictionary = {}
 var _building_material: StandardMaterial3D
 var _road_material: StandardMaterial3D
+var _import_finished := false
+var _update_clock := 0.0
 
 func _ready() -> void:
+	_player = get_node_or_null("../Player") as Node3D
 	_build_materials()
 	call_deferred("_import_city")
+
+func _process(delta: float) -> void:
+	if not _import_finished or _player == null:
+		return
+	_update_clock += delta
+	if _update_clock < 0.4:
+		return
+	_update_clock = 0.0
+	_update_sector_streaming()
 
 func _build_materials() -> void:
 	_building_material = StandardMaterial3D.new()
@@ -35,26 +50,29 @@ func _import_city() -> void:
 	if file == null:
 		push_error("Could not open OSM data file.")
 		return
-	var parsed = JSON.parse_string(file.get_as_text())
+
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("elements"):
 		push_error("Invalid OSM JSON structure.")
 		return
 
 	var elements: Array = parsed["elements"]
-	# First pass: coordinate index. Keep only compact Vector3 values.
-	var processed := 0
+	var node_count := 0
 	for element in elements:
-		if element.get("type", "") == "node":
-			var p := _geo_to_local(float(element.get("lat", origin_lat)), float(element.get("lon", origin_lon)))
-			_node_positions[int(element.get("id", 0))] = p
-		processed += 1
-		if processed % 5000 == 0:
+		if element.get("type", "") != "node":
+			continue
+		var node_id := int(element.get("id", 0))
+		_node_positions[node_id] = _geo_to_local(
+			float(element.get("lat", origin_lat)),
+			float(element.get("lon", origin_lon))
+		)
+		node_count += 1
+		if node_count % 12000 == 0:
 			await get_tree().process_frame
 
-	# Second pass: construct merged building and road surfaces.
 	var building_count := 0
-	var road_count := 0
+	var road_segment_count := 0
 	for element in elements:
 		if element.get("type", "") != "way":
 			continue
@@ -62,20 +80,37 @@ func _import_city() -> void:
 		var refs: Array = element.get("nodes", [])
 		if tags.has("building"):
 			var polygon := _way_points(refs)
-			if polygon.size() >= 3:
-				_add_building(polygon, tags)
+			if polygon.size() >= 4:
+				_add_feature(_sector_id(_average(polygon)), {
+					"kind": "building",
+					"points": polygon,
+					"tags": tags.duplicate()
+				})
 				building_count += 1
 		elif tags.has("highway"):
 			var points := _way_points(refs)
-			if points.size() >= 2:
-				_add_road(points, str(tags.get("highway", "residential")))
-				road_count += 1
-		processed += 1
-		if processed % 1500 == 0:
+			for i in range(points.size() - 1):
+				var a: Vector3 = points[i]
+				var b: Vector3 = points[i + 1]
+				if a.distance_squared_to(b) < 0.25:
+					continue
+				var midpoint := (a + b) * 0.5
+				_add_feature(_sector_id(midpoint), {
+					"kind": "road",
+					"points": PackedVector3Array([a, b]),
+					"road_type": str(tags.get("highway", "residential"))
+				})
+				road_segment_count += 1
+		if (building_count + road_segment_count) % 5000 == 0:
 			await get_tree().process_frame
 
-	_finalize_sectors()
-	print("OSM import complete. Buildings: ", building_count, " Roads: ", road_count, " Sectors: ", _sector_builders.size())
+	_node_positions.clear()
+	parsed = null
+	elements.clear()
+	_import_finished = true
+	print("OSM indexed. Nodes: ", node_count, " Buildings: ", building_count,
+		" Road segments: ", road_segment_count, " Sectors: ", _features_by_sector.size())
+	_update_sector_streaming()
 
 func _geo_to_local(lat: float, lon: float) -> Vector3:
 	var x := (lon - origin_lon) * 111320.0 * cos(deg_to_rad(origin_lat))
@@ -90,54 +125,97 @@ func _way_points(refs: Array) -> PackedVector3Array:
 			points.append(_node_positions[key])
 	return points
 
+func _average(points: PackedVector3Array) -> Vector3:
+	var center := Vector3.ZERO
+	for point in points:
+		center += point
+	return center / float(maxi(points.size(), 1))
+
 func _sector_id(position: Vector3) -> Vector2i:
 	return Vector2i(floori(position.x / sector_size), floori(position.z / sector_size))
 
-func _get_builder(position: Vector3) -> Dictionary:
-	var id := _sector_id(position)
-	if not _sector_builders.has(id):
-		var buildings := SurfaceTool.new()
-		buildings.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var roads := SurfaceTool.new()
-		roads.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_sector_builders[id] = {"buildings": buildings, "roads": roads}
-	return _sector_builders[id]
+func _add_feature(id: Vector2i, feature: Dictionary) -> void:
+	if not _features_by_sector.has(id):
+		_features_by_sector[id] = []
+	var bucket: Array = _features_by_sector[id]
+	bucket.append(feature)
 
-func _sector_local(p: Vector3, id: Vector2i) -> Vector3:
-	return Vector3(p.x - id.x * sector_size, p.y, p.z - id.y * sector_size)
+func _update_sector_streaming() -> void:
+	var center := _sector_id(_player.global_position)
+	for x in range(center.x - load_radius, center.x + load_radius + 1):
+		for z in range(center.y - load_radius, center.y + load_radius + 1):
+			var id := Vector2i(x, z)
+			if _features_by_sector.has(id) and not _loaded_sectors.has(id):
+				_build_sector(id)
 
-func _add_building(points: PackedVector3Array, tags: Dictionary) -> void:
-	var ring := points
-	if ring.size() > 3 and ring[0].distance_squared_to(ring[ring.size() - 1]) < 0.001:
-		ring.remove_at(ring.size() - 1)
-	if ring.size() < 3:
+	var to_remove: Array[Vector2i] = []
+	for key in _loaded_sectors.keys():
+		var id: Vector2i = key
+		var distance := maxi(absi(id.x - center.x), absi(id.y - center.y))
+		if distance > load_radius + unload_margin:
+			to_remove.append(id)
+	for id in to_remove:
+		var sector: Node3D = _loaded_sectors[id]
+		if is_instance_valid(sector):
+			sector.queue_free()
+		_loaded_sectors.erase(id)
+
+func _build_sector(id: Vector2i) -> void:
+	var building_tool := SurfaceTool.new()
+	building_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var road_tool := SurfaceTool.new()
+	road_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var features: Array = _features_by_sector[id]
+	for feature in features:
+		if feature["kind"] == "building":
+			_add_building(building_tool, feature["points"], feature["tags"], id)
+		else:
+			_add_road(road_tool, feature["points"], str(feature["road_type"]), id)
+
+	var sector := Node3D.new()
+	sector.name = "OSM_Sector_%d_%d" % [id.x, id.y]
+	sector.position = Vector3(id.x * sector_size, 0.0, id.y * sector_size)
+	add_child(sector)
+	_add_mesh_instance(sector, building_tool, _building_material, "Buildings")
+	_add_mesh_instance(sector, road_tool, _road_material, "Roads")
+	_loaded_sectors[id] = sector
+
+func _sector_local(point: Vector3, id: Vector2i) -> Vector3:
+	return Vector3(point.x - id.x * sector_size, point.y, point.z - id.y * sector_size)
+
+func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: Dictionary, id: Vector2i) -> void:
+	var points := source_points
+	if points.size() > 3 and points[0].distance_squared_to(points[points.size() - 1]) < 0.01:
+		points.remove_at(points.size() - 1)
+	if points.size() < 3:
 		return
-	var center := Vector3.ZERO
-	for p in ring:
-		center += p
-	center /= float(ring.size())
-	var id := _sector_id(center)
-	var tool: SurfaceTool = _get_builder(center)["buildings"]
+
 	var height := default_building_height
 	if tags.has("height"):
 		height = maxf(3.0, str(tags["height"]).replace(" m", "").to_float())
 	elif tags.has("building:levels"):
 		height = clampf(str(tags["building:levels"]).to_float(), 1.0, 30.0) * 3.0
-	var local_points := PackedVector2Array()
-	for p in ring:
-		local_points.append(Vector2(p.x, p.z))
-	var triangles := Geometry2D.triangulate_polygon(local_points)
+
+	var polygon := PackedVector2Array()
+	for point in points:
+		polygon.append(Vector2(point.x, point.z))
+	var triangles := Geometry2D.triangulate_polygon(polygon)
 	if triangles.size() < 3:
 		return
+
 	for i in range(0, triangles.size(), 3):
-		var a := ring[triangles[i]]
-		var b := ring[triangles[i + 1]]
-		var c := ring[triangles[i + 2]]
-		_add_triangle(tool, _sector_local(Vector3(a.x, height, a.z), id), _sector_local(Vector3(b.x, height, b.z), id), _sector_local(Vector3(c.x, height, c.z), id))
-	# Extruded perimeter walls.
-	for i in range(ring.size()):
-		var a := ring[i]
-		var b := ring[(i + 1) % ring.size()]
+		var a: Vector3 = points[triangles[i]]
+		var b: Vector3 = points[triangles[i + 1]]
+		var c: Vector3 = points[triangles[i + 2]]
+		_add_triangle(tool,
+			_sector_local(Vector3(a.x, height, a.z), id),
+			_sector_local(Vector3(b.x, height, b.z), id),
+			_sector_local(Vector3(c.x, height, c.z), id))
+
+	for i in range(points.size()):
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[(i + 1) % points.size()]
 		var a0 := _sector_local(a, id)
 		var b0 := _sector_local(b, id)
 		var a1 := a0 + Vector3.UP * height
@@ -145,7 +223,9 @@ func _add_building(points: PackedVector3Array, tags: Dictionary) -> void:
 		_add_triangle(tool, a0, b0, b1)
 		_add_triangle(tool, a0, b1, a1)
 
-func _add_road(points: PackedVector3Array, kind: String) -> void:
+func _add_road(tool: SurfaceTool, points: PackedVector3Array, kind: String, id: Vector2i) -> void:
+	if points.size() < 2:
+		return
 	var width := road_width
 	if kind in ["motorway", "trunk", "primary"]:
 		width = 8.0
@@ -153,40 +233,27 @@ func _add_road(points: PackedVector3Array, kind: String) -> void:
 		width = 6.0
 	elif kind in ["footway", "path", "cycleway"]:
 		width = 1.5
-	for i in range(points.size() - 1):
-		var a := points[i]
-		var b := points[i + 1]
-		var direction := Vector2(b.x - a.x, b.z - a.z)
-		if direction.length_squared() < 0.01:
-			continue
-		# Split long OSM ways into sector-local segments.
-		var midpoint := (a + b) * 0.5
-		var id := _sector_id(midpoint)
-		var tool: SurfaceTool = _get_builder(midpoint)["roads"]
-		var side := Vector3(-direction.normalized().y, 0.025, direction.normalized().x) * width * 0.5
-		var al := _sector_local(a - side, id)
-		var ar := _sector_local(a + side, id)
-		var bl := _sector_local(b - side, id)
-		var br := _sector_local(b + side, id)
-		_add_triangle(tool, al, bl, br)
-		_add_triangle(tool, al, br, ar)
+
+	var a: Vector3 = points[0]
+	var b: Vector3 = points[1]
+	var direction := Vector2(b.x - a.x, b.z - a.z)
+	if direction.length_squared() < 0.01:
+		return
+	var side := Vector3(-direction.normalized().y, 0.025, direction.normalized().x) * width * 0.5
+	var al := _sector_local(a - side, id)
+	var ar := _sector_local(a + side, id)
+	var bl := _sector_local(b - side, id)
+	var br := _sector_local(b + side, id)
+	_add_triangle(tool, al, bl, br)
+	_add_triangle(tool, al, br, ar)
 
 func _add_triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	tool.add_vertex(a)
 	tool.add_vertex(b)
 	tool.add_vertex(c)
 
-func _finalize_sectors() -> void:
-	for id in _sector_builders.keys():
-		var sector := Node3D.new()
-		sector.name = "OSM_Sector_%d_%d" % [id.x, id.y]
-		sector.position = Vector3(id.x * sector_size, 0.0, id.y * sector_size)
-		add_child(sector)
-		var builder: Dictionary = _sector_builders[id]
-		_add_mesh_instance(sector, builder["buildings"], _building_material, "Buildings")
-		_add_mesh_instance(sector, builder["roads"], _road_material, "Roads")
-
 func _add_mesh_instance(parent: Node3D, tool: SurfaceTool, material: Material, mesh_name: String) -> void:
+	tool.generate_normals()
 	var mesh := tool.commit()
 	if mesh == null or mesh.get_surface_count() == 0:
 		return
