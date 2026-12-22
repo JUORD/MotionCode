@@ -1,0 +1,21 @@
+; Al Bayda 3D
+; Godot 4.x - Android-first prototype
+
+config_version=5
+
+[application]
+config/name="Al Bayda 3D"
+run/main_scene="res://scenes/main.tscn"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+environment/defaults/default_clear_color=Color(0.55, 0.68, 0.78, 1)
+
+[physics]
+3d/default_gravity=18.0
