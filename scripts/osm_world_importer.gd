@@ -210,7 +210,14 @@ func _build_sector(id: Vector2i) -> void:
 	sector.position = Vector3(id.x * sector_size, 0.0, id.y * sector_size)
 	add_child(sector)
 	if has_buildings:
-		_add_mesh_instance(sector, building_tool, _building_material, "Buildings")
+		var merged_building_mesh := _add_mesh_instance(sector, building_tool, _building_material, "Buildings")
+		if merged_building_mesh != null:
+			var building_body := StaticBody3D.new()
+			building_body.name = "MergedBuildingCollision"
+			var building_collision := CollisionShape3D.new()
+			building_collision.shape = merged_building_mesh.create_trimesh_shape()
+			building_body.add_child(building_collision)
+			sector.add_child(building_body)
 	if has_roads:
 		_add_mesh_instance(sector, road_tool, _road_material, "Roads")
 	for poi in poi_features:
@@ -317,13 +324,14 @@ func _add_triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> voi
 	tool.add_vertex(b)
 	tool.add_vertex(c)
 
-func _add_mesh_instance(parent: Node3D, tool: SurfaceTool, material: Material, mesh_name: String) -> void:
+func _add_mesh_instance(parent: Node3D, tool: SurfaceTool, material: Material, mesh_name: String) -> ArrayMesh:
 	tool.generate_normals()
-	var mesh := tool.commit()
+	var mesh := tool.commit() as ArrayMesh
 	if mesh == null or mesh.get_surface_count() == 0:
-		return
+		return null
 	mesh.surface_set_material(0, material)
 	var instance := MeshInstance3D.new()
 	instance.name = mesh_name
 	instance.mesh = mesh
 	parent.add_child(instance)
+	return mesh
