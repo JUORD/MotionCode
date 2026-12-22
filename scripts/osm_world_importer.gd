@@ -8,8 +8,9 @@ extends Node3D
 @export var origin_lon := 21.75506
 @export var default_building_height := 7.0
 @export var road_width := 5.0
-@export_range(1, 5, 1) var load_radius := 2
+@export_range(1, 5, 1) var load_radius := 1
 @export_range(1, 5, 1) var unload_margin := 1
+@export var enable_building_collision := false
 
 var _player: Node3D
 var _node_positions: Dictionary = {}
@@ -19,8 +20,10 @@ var _building_material: StandardMaterial3D
 var _road_material: StandardMaterial3D
 var _import_finished := false
 var _update_clock := 0.0
+var _status_label: Label
 
 func _ready() -> void:
+	_create_status_ui()
 	_player = get_node_or_null("../Player") as Node3D
 	_build_materials()
 	call_deferred("_import_city")
@@ -34,6 +37,25 @@ func _process(delta: float) -> void:
 	_update_clock = 0.0
 	_update_sector_streaming()
 
+func _create_status_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ImportStatusLayer"
+	add_child(layer)
+	_status_label = Label.new()
+	_status_label.name = "ImportStatus"
+	_status_label.position = Vector2(22, 22)
+	_status_label.add_theme_font_size_override("font_size", 20)
+	_status_label.add_theme_color_override("font_color", Color(1, 1, 1))
+	_status_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_status_label.add_theme_constant_override("shadow_offset_x", 2)
+	_status_label.add_theme_constant_override("shadow_offset_y", 2)
+	_status_label.text = "تهيئة عالم البيضاء..."
+	layer.add_child(_status_label)
+
+func _set_status(message: String) -> void:
+	if is_instance_valid(_status_label):
+		_status_label.text = message
+
 func _build_materials() -> void:
 	_building_material = StandardMaterial3D.new()
 	_building_material.albedo_color = Color(0.72, 0.69, 0.62)
@@ -44,7 +66,9 @@ func _build_materials() -> void:
 	_road_material.roughness = 1.0
 
 func _import_city() -> void:
+	_set_status("جاري فتح بيانات المدينة...")
 	if not FileAccess.file_exists(osm_file):
+		_set_status("لم يتم العثور على ملف بيانات المدينة.")
 		push_warning("OSM file not found: " + osm_file)
 		return
 	var file := FileAccess.open(osm_file, FileAccess.READ)
@@ -52,9 +76,11 @@ func _import_city() -> void:
 		push_error("Could not open OSM data file.")
 		return
 
+	_set_status("جاري قراءة ملف OSM (قد يستغرق ذلك بعض الوقت)...")
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	if typeof(parsed) != TYPE_DICTIONARY or not parsed.has("elements"):
+		_set_status("ملف OSM غير صالح أو ناقص.")
 		push_error("Invalid OSM JSON structure.")
 		return
 
@@ -78,6 +104,7 @@ func _import_city() -> void:
 			})
 		node_count += 1
 		if node_count % 12000 == 0:
+			_set_status("فهرسة الإحداثيات: %d عقدة..." % node_count)
 			await get_tree().process_frame
 
 	var building_count := 0
@@ -129,14 +156,16 @@ func _import_city() -> void:
 					"tags": tags.duplicate()
 				})
 		if processed_ways % 1500 == 0:
+			_set_status("تحليل الطرق والمباني: %d من المسارات..." % processed_ways)
 			await get_tree().process_frame
 
 	_node_positions.clear()
 	parsed = null
 	elements.clear()
 	_import_finished = true
-	print("OSM indexed. Nodes: ", node_count, " Buildings: ", building_count,
-		" Road segments: ", road_segment_count, " Sectors: ", _features_by_sector.size())
+	var summary := "اكتمل فهرس المدينة\nالعقد: %d | المباني: %d\nمقاطع الطرق: %d | القطاعات: %d" % [node_count, building_count, road_segment_count, _features_by_sector.size()]
+	_set_status(summary)
+	print(summary)
 	_update_sector_streaming()
 
 func _geo_to_local(lat: float, lon: float) -> Vector3:
@@ -211,7 +240,7 @@ func _build_sector(id: Vector2i) -> void:
 	add_child(sector)
 	if has_buildings:
 		var merged_building_mesh := _add_mesh_instance(sector, building_tool, _building_material, "Buildings")
-		if merged_building_mesh != null:
+		if enable_building_collision and merged_building_mesh != null:
 			var building_body := StaticBody3D.new()
 			building_body.name = "MergedBuildingCollision"
 			var building_collision := CollisionShape3D.new()
