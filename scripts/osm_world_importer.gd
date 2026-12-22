@@ -107,10 +107,15 @@ func _sector_local(p: Vector3, id: Vector2i) -> Vector3:
 	return Vector3(p.x - id.x * sector_size, p.y, p.z - id.y * sector_size)
 
 func _add_building(points: PackedVector3Array, tags: Dictionary) -> void:
+	var ring := points
+	if ring.size() > 3 and ring[0].distance_squared_to(ring[ring.size() - 1]) < 0.001:
+		ring.remove_at(ring.size() - 1)
+	if ring.size() < 3:
+		return
 	var center := Vector3.ZERO
-	for p in points:
+	for p in ring:
 		center += p
-	center /= float(points.size())
+	center /= float(ring.size())
 	var id := _sector_id(center)
 	var tool: SurfaceTool = _get_builder(center)["buildings"]
 	var height := default_building_height
@@ -119,20 +124,20 @@ func _add_building(points: PackedVector3Array, tags: Dictionary) -> void:
 	elif tags.has("building:levels"):
 		height = clampf(str(tags["building:levels"]).to_float(), 1.0, 30.0) * 3.0
 	var local_points := PackedVector2Array()
-	for p in points:
+	for p in ring:
 		local_points.append(Vector2(p.x, p.z))
 	var triangles := Geometry2D.triangulate_polygon(local_points)
 	if triangles.size() < 3:
 		return
 	for i in range(0, triangles.size(), 3):
-		var a := points[triangles[i]]
-		var b := points[triangles[i + 1]]
-		var c := points[triangles[i + 2]]
+		var a := ring[triangles[i]]
+		var b := ring[triangles[i + 1]]
+		var c := ring[triangles[i + 2]]
 		_add_triangle(tool, _sector_local(Vector3(a.x, height, a.z), id), _sector_local(Vector3(b.x, height, b.z), id), _sector_local(Vector3(c.x, height, c.z), id))
 	# Extruded perimeter walls.
-	for i in range(points.size()):
-		var a := points[i]
-		var b := points[(i + 1) % points.size()]
+	for i in range(ring.size()):
+		var a := ring[i]
+		var b := ring[(i + 1) % ring.size()]
 		var a0 := _sector_local(a, id)
 		var b0 := _sector_local(b, id)
 		var a1 := a0 + Vector3.UP * height
@@ -141,12 +146,6 @@ func _add_building(points: PackedVector3Array, tags: Dictionary) -> void:
 		_add_triangle(tool, a0, b1, a1)
 
 func _add_road(points: PackedVector3Array, kind: String) -> void:
-	var center := Vector3.ZERO
-	for p in points:
-		center += p
-	center /= float(points.size())
-	var id := _sector_id(center)
-	var tool: SurfaceTool = _get_builder(center)["roads"]
 	var width := road_width
 	if kind in ["motorway", "trunk", "primary"]:
 		width = 8.0
@@ -160,6 +159,10 @@ func _add_road(points: PackedVector3Array, kind: String) -> void:
 		var direction := Vector2(b.x - a.x, b.z - a.z)
 		if direction.length_squared() < 0.01:
 			continue
+		# Split long OSM ways into sector-local segments.
+		var midpoint := (a + b) * 0.5
+		var id := _sector_id(midpoint)
+		var tool: SurfaceTool = _get_builder(midpoint)["roads"]
 		var side := Vector3(-direction.normalized().y, 0.025, direction.normalized().x) * width * 0.5
 		var al := _sector_local(a - side, id)
 		var ar := _sector_local(a + side, id)
