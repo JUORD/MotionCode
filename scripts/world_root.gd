@@ -5,7 +5,7 @@ extends Node3D
 
 @export var sector_size_m: float = 160.0
 @export_range(1, 5, 1) var load_radius_in_sectors: int = 1
-@export_range(1, 8, 1) var unload_margin: int = 2
+@export_range(1, 8, 1) var unload_margin: int = 1
 
 @onready var player: Node3D = get_node_or_null("Player")
 
