@@ -66,8 +66,17 @@ function setDuration(v){duration=Math.max(1,Math.min(600,Number(v)||5));$('durat
 function run(){
  const lang=$('language').value;$('langLabel').textContent=lang.toUpperCase();
  if(lang==='python'){msg('دعم Python سيتم إضافته في مرحلة لاحقة. النسخة الحالية تشغّل HTML/CSS/JavaScript/SVG.');return}
- const frame=$('preview');frame.onload=()=>{try{let d=Number(frame.contentWindow.MOTION_DURATION);if(Number.isFinite(d)&&d>0){setDuration(d);msg('تم تشغيل المعاينة. المدة مأخوذة من الكود: '+d+' ثانية.')}else msg('تم تشغيل المعاينة. لم يتم العثور على window.MOTION_DURATION؛ المدة الافتراضية 5 ثوانٍ.')}catch(e){setDuration(5);msg('تم تشغيل المعاينة؛ تعذر قراءة مدة الكود، استُخدمت 5 ثوانٍ.')}};
- frame.srcdoc=$('code').value;
+ const frame=$('preview');
+ const source=$('code').value;
+ const bridge='<script>try{var d=Number(window.MOTION_DURATION);parent.postMessage({type:"MOTIONCODE_DURATION",duration:d},"*")}catch(e){}<\\/script>';
+ const patched=/<\\/body\\s*>/i.test(source)?source.replace(/<\\/body\\s*>/i,bridge+'</body>'):source+bridge;
+ window.addEventListener('message',function receiveDuration(event){
+   if(event.source!==frame.contentWindow||!event.data||event.data.type!=='MOTIONCODE_DURATION')return;
+   const d=Number(event.data.duration);
+   if(Number.isFinite(d)&&d>0&&d<=600){setDuration(d);msg('تم تشغيل المعاينة. المدة مأخوذة من الكود: '+d+' ثانية.')}
+   else{setDuration(5);msg('تم تشغيل المعاينة. لم يتم تحديد window.MOTION_DURATION؛ المدة الافتراضية 5 ثوانٍ.')}
+ });
+ frame.srcdoc=patched;
 }
 $('run').onclick=run;$('restart').onclick=run;$('intro').onclick=()=>{$('language').value='html';$('code').value=intro;run()};$('sample').onclick=()=>{$('language').value='html';$('code').value=movement;run()};
 $('language').onchange=()=>{$('langLabel').textContent=$('language').value.toUpperCase()};
