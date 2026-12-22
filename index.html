@@ -68,8 +68,8 @@ function run(){
  if(lang==='python'){msg('دعم Python سيتم إضافته في مرحلة لاحقة. النسخة الحالية تشغّل HTML/CSS/JavaScript/SVG.');return}
  const frame=$('preview');
  const source=$('code').value;
- const bridge='<script>try{var d=Number(window.MOTION_DURATION);parent.postMessage({type:"MOTIONCODE_DURATION",duration:d},"*")}catch(e){}<\\/script>';
- const patched=/<\\/body\\s*>/i.test(source)?source.replace(/<\\/body\\s*>/i,bridge+'</body>'):source+bridge;
+ const bridge='<script>try{var d=Number(window.MOTION_DURATION);parent.postMessage({type:"MOTIONCODE_DURATION",duration:d},"*")}catch(e){}<\/script>';
+ const patched=/<\/body\s*>/i.test(source)?source.replace(/<\/body\s*>/i,bridge+'</body>'):source+bridge;
  window.addEventListener('message',function receiveDuration(event){
    if(event.source!==frame.contentWindow||!event.data||event.data.type!=='MOTIONCODE_DURATION')return;
    const d=Number(event.data.duration);
