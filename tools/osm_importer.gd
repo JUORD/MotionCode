@@ -9,12 +9,13 @@ const SECTOR_SIZE := 160.0
 const ORIGIN_LAT := 32.76
 const ORIGIN_LON := 21.75
 const METERS_PER_DEG_LAT := 111320.0
-const METERS_PER_DEG_LON := 111320.0 * cos(deg_to_rad(ORIGIN_LAT))
+const METERS_PER_DEG_LON := 93600.0
 
 var node_positions: Dictionary = {}
 var sectors: Dictionary = {}
 var building_material: StandardMaterial3D
 var road_material: StandardMaterial3D
+var place_records: Array[Dictionary] = []
 
 func _run() -> void:
 	print("Al Bayda importer: reading OSM data...")
@@ -43,7 +44,17 @@ func _run() -> void:
 	for element in elements:
 		if element.get("type", "") == "node":
 			var id := int(element.get("id", 0))
-			node_positions[id] = _geo_to_world(float(element["lat"]), float(element["lon"]))
+			var node_world := _geo_to_world(float(element["lat"]), float(element["lon"]))
+			node_positions[id] = node_world
+			var node_tags: Dictionary = element.get("tags", {})
+			if node_tags.has("name") or node_tags.has("amenity") or node_tags.has("shop") or node_tags.has("tourism"):
+				place_records.append({
+					"osm_id": id,
+					"element_type": "node",
+					"name": str(node_tags.get("name:ar", node_tags.get("name", ""))),
+					"type": str(node_tags.get("amenity", node_tags.get("shop", node_tags.get("tourism", "place")))),
+					"position": [node_world.x, node_world.z]
+				})
 
 	print("Indexed ", node_positions.size(), " OSM nodes. Building sector geometry...")
 	var processed := 0
@@ -99,12 +110,14 @@ func _process_way(way: Dictionary) -> void:
 	if is_building or is_road or tags.has("amenity") or tags.has("shop") or tags.has("tourism"):
 		var name := str(tags.get("name:ar", tags.get("name", "")))
 		if name != "" or tags.has("amenity") or tags.has("shop") or tags.has("tourism"):
-			sector["metadata"].append({
+			var place_record := {
 				"osm_id": int(way.get("id", 0)),
 				"name": name,
 				"type": str(tags.get("building", tags.get("highway", tags.get("amenity", tags.get("shop", tags.get("tourism", "place")))))),
 				"position": [center.x, center.z]
-			})
+			}
+			place_records.append(place_record)
+			sector["metadata"].append(place_record)
 
 func _add_building(surface: SurfaceTool, points: Array[Vector3], tags: Dictionary) -> void:
 	if points.size() < 4 or points[0].distance_to(points[points.size() - 1]) > 0.5:
@@ -168,6 +181,7 @@ func _write_sectors() -> void:
 		surface.generate_normals()
 		var mesh := surface.commit()
 		if mesh == null or mesh.get_surface_count() == 0:
+			_write_metadata_file(sector_id, data["metadata"])
 			continue
 		mesh.surface_set_material(0, building_material)
 		var root := Node3D.new()
@@ -188,8 +202,15 @@ func _write_sectors() -> void:
 		if save_result != OK:
 			push_error("Could not save " + path)
 			continue
-		var meta_path := OUTPUT_DIR.path_join("%d_%d.json" % [sector_id.x, sector_id.y])
-		var meta_file := FileAccess.open(meta_path, FileAccess.WRITE)
-		if meta_file:
-			meta_file.store_string(JSON.stringify(data["metadata"]))
-			meta_file.close()
+		_write_metadata_file(sector_id, data["metadata"])
+	var places_file := FileAccess.open("res://world/city_places.json", FileAccess.WRITE)
+	if places_file:
+		places_file.store_string(JSON.stringify(place_records))
+		places_file.close()
+
+func _write_metadata_file(sector_id: Vector2i, metadata: Array) -> void:
+	var meta_path := OUTPUT_DIR.path_join("%d_%d.json" % [sector_id.x, sector_id.y])
+	var meta_file := FileAccess.open(meta_path, FileAccess.WRITE)
+	if meta_file:
+		meta_file.store_string(JSON.stringify(metadata))
+		meta_file.close()
