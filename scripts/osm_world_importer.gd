@@ -64,10 +64,18 @@ func _import_city() -> void:
 		if element.get("type", "") != "node":
 			continue
 		var node_id := int(element.get("id", 0))
-		_node_positions[node_id] = _geo_to_local(
+		var node_position := _geo_to_local(
 			float(element.get("lat", origin_lat)),
 			float(element.get("lon", origin_lon))
 		)
+		_node_positions[node_id] = node_position
+		var node_tags: Dictionary = element.get("tags", {})
+		if _is_named_place(node_tags):
+			_add_feature(_sector_id(node_position), {
+				"kind": "poi",
+				"point": node_position,
+				"tags": node_tags.duplicate()
+			})
 		node_count += 1
 		if node_count % 12000 == 0:
 			await get_tree().process_frame
@@ -84,11 +92,18 @@ func _import_city() -> void:
 		if tags.has("building"):
 			var polygon := _way_points(refs)
 			if polygon.size() >= 4:
-				_add_feature(_sector_id(_average(polygon)), {
+				var building_center := _average(polygon)
+				_add_feature(_sector_id(building_center), {
 					"kind": "building",
 					"points": polygon,
 					"tags": tags.duplicate()
 				})
+				if _is_named_place(tags):
+					_add_feature(_sector_id(building_center), {
+						"kind": "poi",
+						"point": building_center,
+						"tags": tags.duplicate()
+					})
 				building_count += 1
 		elif tags.has("highway"):
 			var points := _way_points(refs)
@@ -104,6 +119,15 @@ func _import_city() -> void:
 					"road_type": str(tags.get("highway", "residential"))
 				})
 				road_segment_count += 1
+		elif _is_named_place(tags):
+			var place_points := _way_points(refs)
+			if not place_points.is_empty():
+				var place_center := _average(place_points)
+				_add_feature(_sector_id(place_center), {
+					"kind": "poi",
+					"point": place_center,
+					"tags": tags.duplicate()
+				})
 		if processed_ways % 1500 == 0:
 			await get_tree().process_frame
 
@@ -172,11 +196,14 @@ func _build_sector(id: Vector2i) -> void:
 	var features: Array = _features_by_sector[id]
 	var has_buildings := false
 	var has_roads := false
+	var poi_features: Array = []
 	for feature in features:
 		if feature["kind"] == "building":
 			has_buildings = _add_building(building_tool, feature["points"], feature["tags"], id) or has_buildings
-		else:
+		elif feature["kind"] == "road":
 			has_roads = _add_road(road_tool, feature["points"], str(feature["road_type"]), id) or has_roads
+		else:
+			poi_features.append(feature)
 
 	var sector := Node3D.new()
 	sector.name = "OSM_Sector_%d_%d" % [id.x, id.y]
@@ -186,6 +213,8 @@ func _build_sector(id: Vector2i) -> void:
 		_add_mesh_instance(sector, building_tool, _building_material, "Buildings")
 	if has_roads:
 		_add_mesh_instance(sector, road_tool, _road_material, "Roads")
+	for poi in poi_features:
+		_add_poi_label(sector, poi, id)
 	_loaded_sectors[id] = sector
 
 func _sector_local(point: Vector3, id: Vector2i) -> Vector3:
@@ -256,6 +285,32 @@ func _add_road(tool: SurfaceTool, points: PackedVector3Array, kind: String, id: 
 	_add_triangle(tool, al, br, bl)
 	_add_triangle(tool, al, ar, br)
 	return true
+
+
+func _is_named_place(tags: Dictionary) -> bool:
+	if not (tags.has("name") or tags.has("name:ar")):
+		return false
+	return tags.has("amenity") or tags.has("shop") or tags.has("tourism") \
+		or tags.has("leisure") or tags.has("historic") or tags.has("office") \
+		or tags.has("building") or tags.has("place")
+
+func _add_poi_label(parent: Node3D, feature: Dictionary, id: Vector2i) -> void:
+	var tags: Dictionary = feature.get("tags", {})
+	var label_text := str(tags.get("name:ar", tags.get("name", tags.get("name:en", ""))))
+	if label_text.is_empty():
+		return
+	var label := Label3D.new()
+	label.name = "PlaceLabel"
+	label.text = label_text
+	label.font_size = 32
+	label.pixel_size = 0.01
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.outline_size = 6
+	label.position = _sector_local(feature["point"], id) + Vector3.UP * 3.0
+	label.visibility_range_end = 70.0
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	parent.add_child(label)
 
 func _add_triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	tool.add_vertex(a)
