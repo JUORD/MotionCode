@@ -176,7 +176,7 @@ func _build_sector(id: Vector2i) -> void:
 		if feature["kind"] == "building":
 			has_buildings = _add_building(building_tool, feature["points"], feature["tags"], id) or has_buildings
 		else:
-			has_roads = _add_road(road_tool, feature["points"], str(feature["road_type"]), id)
+			has_roads = _add_road(road_tool, feature["points"], str(feature["road_type"]), id) or has_roads
 
 	var sector := Node3D.new()
 	sector.name = "OSM_Sector_%d_%d" % [id.x, id.y]
@@ -196,7 +196,7 @@ func _add_building(tool: SurfaceTool, source_points: PackedVector3Array, tags: D
 	if points.size() > 3 and points[0].distance_squared_to(points[points.size() - 1]) < 0.01:
 		points.remove_at(points.size() - 1)
 	if points.size() < 3:
-		return
+		return false
 
 	var height := default_building_height
 	if tags.has("height"):
